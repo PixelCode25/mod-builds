@@ -135,6 +135,16 @@ class Main(unittest.TestCase):
                 clean.delete({"id": 3})
         self.assertEqual(run.call_count, 2)
 
+    def test_an_asset_another_run_deleted_is_no_failure(self):
+        def answer(stderr):
+            return mock.patch.object(clean.subprocess, "run",
+                                     side_effect=subprocess.CalledProcessError(1, ["gh"], stderr=stderr))
+        clean.left = 2
+        with answer("gh: Not Found (HTTP 404)"):
+            clean.delete({"id": 1})
+        with answer("gh: Bad Gateway (HTTP 502)"), self.assertRaises(subprocess.CalledProcessError):
+            clean.delete({"id": 2})
+
     def test_a_spent_budget_ends_the_run_without_failing_it(self):
         with mock.patch.object(clean, "release_tags", return_value=["mods-a", "mods-b"]), \
                 mock.patch.object(clean, "prune_mods", side_effect=clean.Spent) as prune, \

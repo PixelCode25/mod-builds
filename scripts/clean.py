@@ -130,8 +130,15 @@ def delete(asset):
     if left <= 0:
         raise Spent()
     left -= 1
-    subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{os.environ['GH_REPO']}/releases/assets/{asset['id']}"],
-                   check=True)
+    try:
+        subprocess.run(["gh", "api", "-X", "DELETE", f"repos/{os.environ['GH_REPO']}/releases/assets/{asset['id']}"],
+                       check=True, capture_output=True, text=True)
+    except subprocess.CalledProcessError as error:
+        # Gone already: two publishes make room at once in a store that is nearly full, and the second one failed
+        # over the first one's deletion, its library never put up (2026-12-14).
+        if "HTTP 404" not in (error.stderr or ""):
+            print(error.stderr, file=sys.stderr)
+            raise
 
 
 def prune_mods(tag, now=None, shards=()):

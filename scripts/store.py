@@ -399,11 +399,25 @@ def index_now(tag, listed=None):
     asset = next((a for a in listed if a["name"] == INDEX), None)
     if asset is None:
         return None
-    body = subprocess.run(
-        ["gh", "api", "-H", "Accept: application/octet-stream", f"repos/{repo()}/releases/assets/{asset['id']}"],
-        check=True, capture_output=True,
-    ).stdout
-    return json.loads(body)
+    for wait in (2, 4, 8, None):
+        try:
+            # None: another run has deleted it and not put its own up yet.
+            if asset is not None:
+                return json.loads(subprocess.run(
+                    ["gh", "api", "-H", "Accept: application/octet-stream",
+                     f"repos/{repo()}/releases/assets/{asset['id']}"],
+                    check=True, capture_output=True,
+                ).stdout)
+        except subprocess.CalledProcessError:
+            if wait is None:
+                raise
+        if wait is None:
+            break
+        # Another run's index replaced the one listed: its asset is a new one (a publish failed over it, 2026-12-14).
+        time.sleep(wait)
+        asset = next((a for a in release_assets(tag) if a["name"] == INDEX), None)
+    # Never None here: an index made from nothing loses the rows that have no answer files.
+    sys.exit(f"{tag}: its index was there and is gone")
 
 
 def release_assets(tag):

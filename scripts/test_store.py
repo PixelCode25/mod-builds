@@ -302,6 +302,27 @@ class IndexNow(unittest.TestCase):
         self.assertEqual(ran, [["gh", "api", "-H", "Accept: application/octet-stream",
                                 "repos/owner/repo/releases/assets/9"]])
 
+    def test_an_index_another_run_replaced_is_read_again_and_never_taken_for_none(self):
+        from unittest import mock
+        old, new = [{"name": "index.json", "id": 9}], [{"name": "index.json", "id": 10}]
+
+        def run(args, **kwargs):
+            if args[-1].endswith("/9"):
+                raise store.subprocess.CalledProcessError(1, args, stderr=b"HTTP 404")
+            return mock.Mock(stdout=b'{"mods": [2]}')
+
+        def reading(listings):
+            return (mock.patch.object(store.subprocess, "run", side_effect=run),
+                    mock.patch.object(store, "release_assets", side_effect=listings),
+                    mock.patch.object(store.time, "sleep"),
+                    mock.patch.dict("os.environ", {"GH_REPO": "owner/repo"}))
+        a, b, c, d = reading([[], new])
+        with a, b, c, d:
+            self.assertEqual(store.index_now("mods-x", old), {"mods": [2]})
+        a, b, c, d = reading([[], [], []])
+        with a, b, c, d, self.assertRaises(SystemExit):
+            store.index_now("mods-x", old)
+
 
 class Index(unittest.TestCase):
     def status(self, mod, version, abi="arm64-v8a", state="done"):
