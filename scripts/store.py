@@ -571,11 +571,18 @@ def plan(catalog, build, abis, have, game=None, rebuild=()):
                 continue
             if not str(file.get("url", "")).startswith("https://"):
                 continue
+            # ASCII digits only: str.isdigit() also accepts e.g. "²", which int() rejects, and an
+            # unbounded digit string would hit Python's int conversion limit.
             raw_size = file.get("size")
-            if isinstance(raw_size, bool) or not isinstance(raw_size, (int, str)) \
-                    or not str(raw_size).isdigit():
+            if isinstance(raw_size, bool):
                 continue
-            size = int(raw_size)
+            if isinstance(raw_size, int):
+                size = raw_size
+            elif isinstance(raw_size, str) and raw_size.isascii() and raw_size.isdigit() \
+                    and len(raw_size) <= 12:
+                size = int(raw_size)
+            else:
+                continue
             if not (0 < size <= LARGEST_MOD):
                 continue
             for abi in abis:

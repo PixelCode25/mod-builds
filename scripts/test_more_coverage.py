@@ -31,7 +31,10 @@ class PlanBadSizes(unittest.TestCase):
         # plan's contract: a catalog entry that cannot be built is skipped, never fatal -- the run plans
         # the rest of the catalog. A missing/non-numeric/bool/fractional/negative/oversize size is such an
         # entry (0 < size <= LARGEST_MOD, the service's MAX_BODY): before, int() raised and killed the run.
-        for bad in (None, "abc", "", "9x", "-1", 9.5, True, 0, -1, store.LARGEST_MOD + 1):
+        # Non-ASCII digits ("²" makes int() raise, "١" is not the ASCII byte count JSON carries) and a
+        # digit string past Python's int conversion limit must be left out too, not crash the plan.
+        for bad in (None, "abc", "", "9x", "-1", 9.5, True, 0, -1, "²", "١", "9" * 5000,
+                    store.LARGEST_MOD + 1):
             self.assertEqual(store.plan(one_version(bad), BUILD, ["arm64-v8a"], None), [], repr(bad))
         # A decimal string in range is taken, as a number.
         planned = store.plan(one_version("9"), BUILD, ["arm64-v8a"], None)
@@ -310,9 +313,21 @@ class CleanMalformed(unittest.TestCase):
         # clean's pruners read an index another job wrote; a row without a job must not crash the hourly clean.
         listed = [{"name": "x.arm64-v8a.so", "id": 1, "created_at": "2026-11-20T00:00:00Z"},
                   {"name": "x.arm64-v8a.failed.json", "id": 2, "created_at": "2026-11-20T00:00:00Z"}]
-        index = {"mods": [{}], "failed": [{"settled": True}, {"job": None, "settled": True}]}
+        # Non-dict rows, non-string jobs and an unhashable mod id must be skipped, not crash with
+        # AttributeError/TypeError ("x.arm64-v8a" matches a listed asset, so a wrong grouping shows).
+        index = {"mods": [{}, {"job": None}, {"job": 7}, {"job": "x.arm64-v8a", "id": ["list"]},
+                          "not-a-row", ["not-a-row"]],
+                 "failed": [{"settled": True}, {"job": None, "settled": True},
+                            {"job": 7, "settled": True}, "not-a-row", ["not-a-row"]]}
         self.assertEqual(clean.mods_prunable(listed, index), [])
         self.assertEqual(clean.answers_prunable(listed, index, 2_000_000_000), [])
+        # A real prunable answer past ANSWER_HOURS is still pruned when the rows around it are junk.
+        long_ago = [{"name": "y.arm64-v8a.so", "id": 3, "created_at": "2020-01-01T00:00:00Z"},
+                    {"name": "y.arm64-v8a.json", "id": 4, "created_at": "2020-01-01T00:00:00Z"}]
+        real = {"mods": [{"job": "y.arm64-v8a", "id": "m"}, "not-a-row"],
+                "failed": [["not-a-row"]]}
+        self.assertEqual([a["name"] for a in clean.answers_prunable(long_ago, real, 2_000_000_000)],
+                         ["y.arm64-v8a.json"])
         self.assertEqual(clean.mods_prunable([], {}), [])
         self.assertEqual(clean.answers_prunable([], {}, 0), [])
         self.assertEqual(clean.stale([], 14, 900, 0), [])
@@ -325,6 +340,7 @@ class RegistryCatalogEdges(unittest.TestCase):
         index = {"projects": [{"id": "P1", "mod": "slot", "kind": "native-mod", "releases": []}],
                  "revoked": [{"sha256": "a" * 64}, {"project": None, "sha256": "b" * 64},
                              {"project": "Unknown", "sha256": "c" * 64},
+                             {"project": ["unhashable"], "sha256": "e" * 64}, "not-a-row",
                              {"project": "P1", "sha256": "d" * 64}]}
         self.assertEqual(v2.catalog(index)["revoked"], [{"id": "slot", "sha256": "d" * 64}])
 
