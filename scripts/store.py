@@ -376,7 +376,7 @@ def entry(status, job, asset):
         if not (
             isinstance(name, str) and LIBRARY.fullmatch(name)
             and isinstance(sha, str) and SHA256.fullmatch(sha)
-            and isinstance(size, int) and size > 0
+            and isinstance(size, int) and not isinstance(size, bool) and size > 0
             and isinstance(identity, str)
         ):
             return None
@@ -571,7 +571,12 @@ def plan(catalog, build, abis, have, game=None, rebuild=()):
                 continue
             if not str(file.get("url", "")).startswith("https://"):
                 continue
-            if not (0 < int(file.get("size", 0)) <= LARGEST_MOD):
+            raw_size = file.get("size")
+            if isinstance(raw_size, bool) or not isinstance(raw_size, (int, str)) \
+                    or not str(raw_size).isdigit():
+                continue
+            size = int(raw_size)
+            if not (0 < size <= LARGEST_MOD):
                 continue
             for abi in abis:
                 job = job_of(source, abi)
@@ -579,7 +584,7 @@ def plan(catalog, build, abis, have, game=None, rebuild=()):
                     continue
                 seen.add(job)
                 planned.append({"id": project["id"], "version": str(version.get("version", "")), "url": file["url"],
-                                "sha256": source, "size": int(file["size"]), "abi": abi, "job": job})
+                                "sha256": source, "size": size, "abi": abi, "job": job})
             # Built or to be built: the older versions wait for a phone. Failed for good: the one before it.
             if project["kind"] != "native-mod" or any(job_of(source, abi) in built or job_of(source, abi) in seen
                                                       for abi in abis):
@@ -594,12 +599,16 @@ def fetch_planned(planned, into):
     kept = []
     for row in planned:
         path = into / f"{row['sha256']}.hmod"
-        if not path.is_file():
-            body = fetch(row["url"])
-            if body is None or hashlib.sha256(body).hexdigest() != row["sha256"]:
-                print(f"{row['id']} {row['version']}: not the catalog's file, left out")
-                continue
-            path.write_bytes(body)
+        if path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == row["sha256"]:
+            kept.append(row)
+            continue
+        # A file already there that is not the catalog's would poison every later run: fetch it again.
+        path.unlink(missing_ok=True)
+        body = fetch(row["url"])
+        if body is None or hashlib.sha256(body).hexdigest() != row["sha256"]:
+            print(f"{row['id']} {row['version']}: not the catalog's file, left out")
+            continue
+        path.write_bytes(body)
         kept.append(row)
     return kept
 

@@ -67,6 +67,8 @@ def mods_prunable(listed, index):
             gone.append(f"{job}.failed.json")
     newest = {}
     for row in index.get("mods", []):
+        if not row.get("job"):
+            continue
         key = (row.get("id"), row.get("job", "").partition(".")[2])
         # When it was built: its answer's time, or its library's once the answer was pruned (store.prunable).
         made = (by_name.get(f"{row.get('job')}.json") or by_name.get(f"{row.get('job')}.so") or {}).get("created_at", "")
