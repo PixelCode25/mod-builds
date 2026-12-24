@@ -137,19 +137,21 @@ def _version_key(text):
     if not isinstance(text, str) or not text:
         raise ValueError(f"not a version: {text!r}")
     main, plus, build = text.partition("+")
-    if plus and any(not i or not i.replace("-", "").isalnum() for i in build.split(".")):
+    # SemVer identifiers are ASCII [0-9A-Za-z-]; str.isalnum()/isdigit() would also accept Unicode
+    # letters and digits (and int() rejects some digits str.isdigit() accepts).
+    if plus and any(not re.fullmatch(r"[0-9A-Za-z-]+", i) for i in build.split(".")):
         raise ValueError(f"not a version: {text!r}")
     core, dash, pre = main.partition("-")
     parts = core.split(".")
-    if not 1 <= len(parts) <= 3 or any(not p.isdigit() for p in parts):
+    if not 1 <= len(parts) <= 3 or any(not re.fullmatch(r"[0-9]+", p) for p in parts):
         raise ValueError(f"not a version: {text!r}")
     numbers = tuple(int(p) for p in parts) + (0,) * (3 - len(parts))
     if not dash:
         return numbers, True, ()
     identifiers = pre.split(".")
-    if any(not i or not i.replace("-", "").isalnum() for i in identifiers):
+    if any(not re.fullmatch(r"[0-9A-Za-z-]+", i) for i in identifiers):
         raise ValueError(f"not a version: {text!r}")
-    ranked = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in identifiers)
+    ranked = tuple((0, int(i), "") if re.fullmatch(r"[0-9]+", i) else (1, 0, i) for i in identifiers)
     return numbers, False, ranked
 
 

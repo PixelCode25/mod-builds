@@ -110,6 +110,7 @@ class VersionOrder(unittest.TestCase):
         self.assertEqual(v2._version_key("1.2"), v2._version_key("1.2.0"))
         self.assertEqual(v2._version_key("1.0.0+build.5"), v2._version_key("1.0.0"))
         self.assertLess(v2._version_key("1.0.0-1"), v2._version_key("1.0.0-alpha"))  # numeric < alphanumeric
+        self.assertLess(v2._version_key("1.0.0-alpha"), v2._version_key("1.0.0-alpha-1"))  # ASCII lexical
 
     def test_the_newest_release_is_not_a_prerelease(self):
         # catalog() keeps releases newest first: a pre-release of a newer core never shadows its release.
@@ -121,7 +122,8 @@ class VersionOrder(unittest.TestCase):
 
     def test_an_unorderable_version_is_refused(self):
         # The contract: without a SemVer order there is no "newest", so the index is rejected, not guessed at.
-        for bad in ("", None, 7, "1.x.0", "1..0", "1.0-..", "1.0.0-", "1.0.0+", "1.0.0.0", "1.0.0-alpha..1"):
+        for bad in ("", None, 7, "1.x.0", "1..0", "1.0-..", "1.0.0-", "1.0.0+", "1.0.0.0", "1.0.0-alpha..1",
+                    "١.٠.٠", "1.0.0-é", "1.0.0+é", "1.0.0-alpha.²"):
             with self.subTest(version=bad):
                 with self.assertRaisesRegex(ValueError, "not a version"):
                     v2._version_key(bad)
