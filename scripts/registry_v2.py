@@ -130,10 +130,27 @@ def verified(signed, key=KEY):
 
 
 def _version_key(text):
-    """A semver's order (pre-releases before their release), for newest first."""
-    core, _, pre = str(text).partition("-")
-    numbers = [int(n) if n.isdigit() else 0 for n in core.split("+")[0].split(".")]
-    return numbers, not pre, pre
+    """A semver's order (semver spec section 11), for newest first: numeric core (a short one padded with
+    zeros), a pre-release below its release, numeric identifiers below alphanumeric ones and compared as
+    numbers, a shorter identifier list below a longer one that extends it, build metadata ignored. A version
+    that is not that raises ValueError rather than being ordered as if it were."""
+    if not isinstance(text, str) or not text:
+        raise ValueError(f"not a version: {text!r}")
+    main, plus, build = text.partition("+")
+    if plus and any(not i or not i.replace("-", "").isalnum() for i in build.split(".")):
+        raise ValueError(f"not a version: {text!r}")
+    core, dash, pre = main.partition("-")
+    parts = core.split(".")
+    if not 1 <= len(parts) <= 3 or any(not p.isdigit() for p in parts):
+        raise ValueError(f"not a version: {text!r}")
+    numbers = tuple(int(p) for p in parts) + (0,) * (3 - len(parts))
+    if not dash:
+        return numbers, True, ()
+    identifiers = pre.split(".")
+    if any(not i or not i.replace("-", "").isalnum() for i in identifiers):
+        raise ValueError(f"not a version: {text!r}")
+    ranked = tuple((0, int(i), "") if i.isdigit() else (1, 0, i) for i in identifiers)
+    return numbers, False, ranked
 
 
 def catalog(index):
